@@ -19,7 +19,7 @@ export class ElectronProcess {
 
     const electronPath = await this.resolveElectronPath()
 
-    this.process = spawn(electronPath, ['.'], {
+    this.process = spawn(electronPath, [options.entry], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: {
         ...process.env,
@@ -45,20 +45,21 @@ export class ElectronProcess {
 
     return new Promise<void>((resolve) => {
       const proc = this.process!
-      proc.on('exit', () => {
-        this.process = null
-        resolve()
-      })
-
-      proc.kill('SIGTERM')
-
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (this.process === proc) {
           proc.kill('SIGKILL')
           this.process = null
           resolve()
         }
       }, 3000)
+
+      proc.on('exit', () => {
+        clearTimeout(timer)
+        this.process = null
+        resolve()
+      })
+
+      proc.kill('SIGTERM')
     })
   }
 

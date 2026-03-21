@@ -62,7 +62,7 @@ describe('ElectronProcess', () => {
 
     expect(mockSpawn).toHaveBeenCalledWith(
       '/mock/electron',
-      ['.'],
+      ['dist/main/index.js'],
       expect.objectContaining({
         env: expect.objectContaining({
           VITE_DEV_SERVER_URL: 'http://localhost:5173',
