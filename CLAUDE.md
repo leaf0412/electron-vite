@@ -1,4 +1,4 @@
-# Project: vite-plugin-electron
+# Project: @yb/vite-plugin-electron
 
 Vite 8 plugin using Environment API for Electron multi-process builds (main/preload/renderer).
 

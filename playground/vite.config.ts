@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite'
-import electron from 'vite-plugin-electron'
+import electron from '@yb/vite-plugin-electron'
 
 export default defineConfig({
   plugins: [

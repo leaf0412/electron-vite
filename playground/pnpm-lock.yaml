@@ -8,7 +8,7 @@ importers:
 
   .:
     dependencies:
-      vite-plugin-electron:
+      '@yb/vite-plugin-electron':
         specifier: link:..
         version: link:..
     devDependencies:

@@ -8,7 +8,7 @@
     "build": "vite build --app"
   },
   "dependencies": {
-    "vite-plugin-electron": "link:.."
+    "@yb/vite-plugin-electron": "link:.."
   },
   "devDependencies": {
     "electron": "^35.0.0",
