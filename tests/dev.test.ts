@@ -15,7 +15,10 @@ const mockSpawn = vi.mocked(spawn)
 function createMockProcess(): ChildProcess {
   const proc = new EventEmitter() as ChildProcess
   proc.pid = 12345
-  proc.kill = vi.fn().mockReturnValue(true)
+  proc.kill = vi.fn(() => {
+    process.nextTick(() => proc.emit('exit', 0, null))
+    return true
+  })
   proc.stdout = new EventEmitter() as any
   proc.stderr = new EventEmitter() as any
   return proc
