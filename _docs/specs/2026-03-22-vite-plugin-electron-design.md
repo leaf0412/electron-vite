@@ -17,7 +17,7 @@ export default defineConfig({
         entry: 'src/main/index.ts', // 默认值
       },
       preload: {
-        entry: 'src/preload/index.ts', // 默认值
+        entry: 'src/preload/index.ts', // 支持 string | string[]
       },
       renderer: {
         // 通常无需配置，走 Vite 默认行为
@@ -43,7 +43,12 @@ export default defineConfig({
 | preload | node | CJS | sandbox 限制，CJS 更稳定 |
 | renderer | browser | — | 复用 Vite 内置 client env，零侵入 |
 
-**Externals：** main 和 preload 自动 externalize `electron` 及所有 Node.js 内置模块。
+**renderer 说明：** 不额外注册 environment，直接复用 Vite 内置的 `client` environment。配置中的 `renderer` 字段仅作为用户覆盖 build 输出目录等选项的命名空间，不对应一个自定义 environment。
+
+**Externals：** main 和 preload 自动 externalize：
+- `electron` 及其子路径（`electron/main`、`electron/renderer`、`electron/common`）
+- 所有 Node.js 内置模块（含 `node:` 前缀，如 `fs` 和 `node:fs`）
+- 原生 `.node` 插件
 
 ## 开发模式生命周期
 
@@ -51,10 +56,10 @@ export default defineConfig({
 vite dev
   │
   ├─ 1. 启动 Vite dev server (renderer HMR)
-  ├─ 2. 构建 main + preload (初次全量)
+  ├─ 2. 独立构建 main + preload（调用 environment.build()，非 dev server 流程）
   ├─ 3. 启动 Electron 子进程
   │     └─ electron . → dist/main/index.js
-  │     └─ 注入 VITE_DEV_SERVER_URL=http://localhost:5173
+  │     └─ 注入 VITE_DEV_SERVER_URL（从 server.resolvedUrls 获取实际端口）
   ├─ 4. Watch 循环
   │     ├─ renderer 变更 → Vite HMR（无感）
   │     ├─ preload 变更 → 重新构建 → renderer reload（不重启进程）
@@ -66,7 +71,8 @@ vite dev
 
 - preload 变更通过 WebSocket `full-reload` 信号触发 renderer reload，不重启 Electron
 - Electron 进程用 `child_process.spawn` 管理，监听 `exit` 处理异常退出
-- 退出时确保子进程清理，避免孤儿进程
+- 进程重启需处理竞态：等待旧进程退出后再启动新实例
+- 退出时使用 tree-kill 清理整个进程树（Electron 会产生 helper 子进程），SIGTERM 超时后 fallback 到 SIGKILL
 - 主进程 console 输出透传到终端，带 `[main]` 前缀
 
 ## 构建模式
@@ -93,7 +99,7 @@ vite build
 - 使用 Environment API 的 `builder.buildApp()` 并行构建三个 environment
 - renderer 的 base 设为 `./`（相对路径），确保 `file://` 协议下加载正确
 - source map：dev 默认开启，build 默认关闭，可配置
-- main/preload 不做代码分割，各自输出单文件 bundle
+- main/preload 不做代码分割，各自输出单文件 bundle（通过 `inlineDynamicImports: true` 实现）
 
 ## 项目结构
 
@@ -124,7 +130,7 @@ electron-vite/
 - **Vite：** peerDependency `^8.0.0`
 - **Electron：** peerDependency `>=28.0.0`
 - **Node.js：** `>=20`
-- **测试：** 自用阶段靠 playground 验证
+- **测试：** vitest，TDD 驱动开发 + playground 集成验证
 
 ## 阶段规划
 
