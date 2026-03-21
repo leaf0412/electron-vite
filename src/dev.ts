@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createRequire } from 'node:module'
 import type { Plugin, ViteDevServer } from 'vite'
 import { build } from 'vite'
 
@@ -17,7 +18,7 @@ export class ElectronProcess {
   async start(options: StartOptions): Promise<void> {
     await this.stop()
 
-    const electronPath = await this.resolveElectronPath()
+    const electronPath = this.resolveElectronPath()
 
     this.process = spawn(electronPath, [options.entry], {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -63,9 +64,12 @@ export class ElectronProcess {
     })
   }
 
-  private async resolveElectronPath(): Promise<string> {
-    const electron = await import('electron')
-    return (electron.default || electron) as unknown as string
+  private resolveElectronPath(): string {
+    // Resolve electron from the user's project (cwd), not from the plugin's location
+    const require = createRequire(
+      new URL(`file://${process.cwd()}/package.json`),
+    )
+    return require('electron') as unknown as string
   }
 }
 

@@ -7,7 +7,20 @@ vi.mock('node:child_process', () => ({
   spawn: vi.fn(),
 }))
 
-vi.mock('electron', () => ({ default: '/mock/electron' }), { virtual: true })
+vi.mock('node:module', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:module')>()
+  return {
+    ...actual,
+    createRequire: vi.fn(() => {
+      const req = ((id: string) => {
+        if (id === 'electron') return '/mock/electron'
+        throw new Error(`Unexpected require: ${id}`)
+      }) as any
+      req.resolve = actual.createRequire(import.meta.url).resolve
+      return req
+    }),
+  }
+})
 
 import { spawn } from 'node:child_process'
 const mockSpawn = vi.mocked(spawn)

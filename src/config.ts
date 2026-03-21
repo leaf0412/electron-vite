@@ -52,6 +52,7 @@ export function createConfigPlugin(options?: ElectronPluginOptions): Plugin {
                 input: preloadEntry,
                 output: {
                   format: 'cjs',
+                  entryFileNames: '[name].cjs',
                   inlineDynamicImports: true,
                 },
               },

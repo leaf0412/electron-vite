@@ -28,11 +28,12 @@ describe('createConfigPlugin', () => {
     expect(main.build.rollupOptions.output.format).toBe('es')
   })
 
-  it('sets preload environment as node/CJS', () => {
+  it('sets preload environment as node/CJS with .cjs extension', () => {
     const config = invokeConfigHook()
     const preload = config.environments.preload
     expect(preload.consumer).toBe('server')
     expect(preload.build.rollupOptions.output.format).toBe('cjs')
+    expect(preload.build.rollupOptions.output.entryFileNames).toBe('[name].cjs')
   })
 
   it('uses default entries when not specified', () => {
