@@ -150,12 +150,13 @@ function buildMainAndPreload(
     build({
       configFile: server.config.configFile,
       mode: 'development',
-      environment: envName,
       build: {
         watch: {},
         sourcemap: true,
         minify: false,
       },
+      // `environment` selects which env to build (Vite 8 Environment API, not yet in InlineConfig types)
+      ...({ environment: envName } as Record<string, unknown>),
       plugins: [
         {
           name: `electron-vite:${envName}-watcher`,

@@ -1,4 +1,5 @@
 import { builtinModules } from 'node:module'
+import type { Rolldown } from 'vite'
 
 const nodeBuiltins = new Set([
   ...builtinModules,
@@ -22,6 +23,15 @@ export function resolveEntry(
   defaultEntry: string,
 ): string {
   return entry ?? defaultEntry
+}
+
+export function getEntryFilename(bundle: Rolldown.OutputBundle): string | undefined {
+  for (const chunk of Object.values(bundle)) {
+    if (chunk.type === 'chunk' && chunk.isEntry) {
+      return chunk.fileName
+    }
+  }
+  return undefined
 }
 
 export const DEFAULT_MAIN_ENTRY = 'src/main/index.ts'
