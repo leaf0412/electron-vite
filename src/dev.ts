@@ -102,11 +102,13 @@ export function createDevPlugin(
     log.info(`Electron started (pid: ${pid})`)
   })
 
-  electronProcess.on('exit', ({ code }: { code: number | null }) => {
+  electronProcess.on('exit', ({ code, signal }: { code: number | null; signal: string | null }) => {
     if (code === 0) {
       log.info('Electron exited')
       server?.close()
       process.exit(0)
+    } else if (signal) {
+      log.warn(`Electron killed by ${signal}`)
     } else {
       log.error(`Electron exited (code: ${code})`)
     }

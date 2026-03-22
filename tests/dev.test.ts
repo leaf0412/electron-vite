@@ -260,6 +260,18 @@ describe('createDevPlugin event wiring', () => {
     stdoutSpy.mockRestore()
   })
 
+  it('logs signal when process killed by signal', () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    createDevPlugin(electronProcess)
+
+    electronProcess.emit('exit', { code: null, signal: 'SIGTERM' })
+
+    expect(exitSpy).not.toHaveBeenCalled()
+    const output = stderrSpy.mock.calls.map(c => c[0]).join('')
+    expect(output).toContain('SIGTERM')
+  })
+
   it('does not call process.exit on non-zero exit', () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
