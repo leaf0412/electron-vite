@@ -249,6 +249,7 @@ describe('createDevPlugin event wiring', () => {
   })
 
   it('calls process.exit(0) on exit with code 0', () => {
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
     createDevPlugin(electronProcess)
 
@@ -256,6 +257,7 @@ describe('createDevPlugin event wiring', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(0)
     exitSpy.mockRestore()
+    stdoutSpy.mockRestore()
   })
 
   it('does not call process.exit on non-zero exit', () => {
