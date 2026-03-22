@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import type { Plugin, ViteDevServer } from 'vite'
 import { build } from 'vite'
 import { getEntryFilename } from './utils'
+import { createLogger, banner } from './logger'
 
 export interface StartOptions {
   entry: string
@@ -31,14 +32,14 @@ export class ElectronProcess extends EventEmitter {
       },
     })
 
-    // stdout/stderr handlers stay as console.log/error for now.
-    // Logger replacement happens in Task 3.
+    const log = createLogger('main')
+
     this.process.stdout?.on('data', (data) => {
-      console.log(`[main] ${data.toString().trimEnd()}`)
+      log.info(data.toString().trimEnd())
     })
 
     this.process.stderr?.on('data', (data) => {
-      console.error(`[main] ${data.toString().trimEnd()}`)
+      log.error(data.toString().trimEnd())
     })
 
     // Internal ChildProcess listener — cleaned up by stop().
@@ -95,6 +96,21 @@ export function createDevPlugin(
 ): Plugin {
   let server: ViteDevServer
   let devUrl: string
+  const log = createLogger('electron-vite')
+
+  electronProcess.on('start', ({ pid }: { pid: number }) => {
+    log.info(`Electron started (pid: ${pid})`)
+  })
+
+  electronProcess.on('exit', ({ code }: { code: number | null }) => {
+    if (code === 0) {
+      log.info('Electron exited')
+      server?.close()
+      process.exit(0)
+    } else {
+      log.error(`Electron exited (code: ${code})`)
+    }
+  })
 
   return {
     name: 'electron-vite:dev',
@@ -103,12 +119,14 @@ export function createDevPlugin(
     configureServer(devServer) {
       server = devServer
 
-      server.httpServer?.on('listening', async () => {
+      // Note: no async needed — no awaits in body
+      server.httpServer?.on('listening', () => {
         const addressInfo = server.httpServer!.address()
         const protocol = server.config.server.https ? 'https' : 'http'
         const port = typeof addressInfo === 'object' ? addressInfo?.port : 5173
         devUrl = `${protocol}://localhost:${port}`
 
+        banner(devUrl)
         buildMainAndPreload(server, electronProcess, devUrl)
       })
     },
@@ -126,8 +144,9 @@ function buildMainAndPreload(
     const envConfig = server.config.environments[envName]
     if (!envConfig) continue
 
-    // Do NOT await — watch-mode build never resolves.
-    // Launch each environment's watcher in parallel.
+    const log = createLogger(envName)
+    let firstBuild = true
+
     build({
       configFile: server.config.configFile,
       mode: 'development',
@@ -140,18 +159,30 @@ function buildMainAndPreload(
       plugins: [
         {
           name: `electron-vite:${envName}-watcher`,
+          buildStart() {
+            if (!firstBuild) {
+              log.info(`Rebuilding ${envName}...`)
+            }
+          },
           writeBundle(_options, bundle) {
+            if (firstBuild) {
+              log.info(`${envName === 'main' ? 'Main' : 'Preload'} ready`)
+              firstBuild = false
+            } else {
+              log.info(envName === 'main' ? 'Restarting Electron...' : 'Reloading renderer')
+            }
+
             if (envName === 'main') {
               const entryFile = getEntryFilename(bundle)
               if (!entryFile) {
-                console.error('[electron-vite] No entry chunk found in main bundle')
+                log.error('No entry chunk found in main bundle')
                 return
               }
               electronProcess.start({
                 entry: `${mainOutDir}/${entryFile}`,
                 env: { VITE_DEV_SERVER_URL: devUrl },
               }).catch((err) => {
-                console.error('[electron-vite] Failed to start Electron:', err)
+                log.error(`Failed to start Electron: ${err}`)
               })
             } else if (envName === 'preload') {
               server.environments.client.hot.send({ type: 'full-reload' })
@@ -160,7 +191,7 @@ function buildMainAndPreload(
         },
       ],
     }).catch((err) => {
-      console.error(`[electron-vite] Failed to build ${envName}:`, err)
+      log.error(`Failed to build: ${err}`)
     })
   }
 }

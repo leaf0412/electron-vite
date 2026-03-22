@@ -224,3 +224,51 @@ describe('ElectronProcess', () => {
     expect(exitHandler).not.toHaveBeenCalled()
   })
 })
+
+describe('createDevPlugin event wiring', () => {
+  let electronProcess: ElectronProcess
+
+  beforeEach(() => {
+    electronProcess = new ElectronProcess()
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('logs pid on start event', () => {
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    createDevPlugin(electronProcess)
+
+    electronProcess.emit('start', { pid: 9999, entry: 'dist/main/index.js' })
+
+    const output = spy.mock.calls.map(c => c[0]).join('')
+    expect(output).toContain('9999')
+    spy.mockRestore()
+  })
+
+  it('calls process.exit(0) on exit with code 0', () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+    createDevPlugin(electronProcess)
+
+    electronProcess.emit('exit', { code: 0, signal: null })
+
+    expect(exitSpy).toHaveBeenCalledWith(0)
+    exitSpy.mockRestore()
+  })
+
+  it('does not call process.exit on non-zero exit', () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    createDevPlugin(electronProcess)
+
+    electronProcess.emit('exit', { code: 1, signal: null })
+
+    expect(exitSpy).not.toHaveBeenCalled()
+    const output = stderrSpy.mock.calls.map(c => c[0]).join('')
+    expect(output).toContain('1')
+    exitSpy.mockRestore()
+    stderrSpy.mockRestore()
+  })
+})
