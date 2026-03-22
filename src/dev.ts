@@ -1,14 +1,16 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import type { Plugin, ViteDevServer } from 'vite'
 import { build } from 'vite'
+import { getEntryFilename } from './utils'
 
 export interface StartOptions {
   entry: string
   env?: Record<string, string>
 }
 
-export class ElectronProcess {
+export class ElectronProcess extends EventEmitter {
   private process: ChildProcess | null = null
 
   get isRunning(): boolean {
@@ -16,6 +18,7 @@ export class ElectronProcess {
   }
 
   async start(options: StartOptions): Promise<void> {
+    const wasRunning = this.isRunning
     await this.stop()
 
     const electronPath = this.resolveElectronPath()
@@ -28,6 +31,8 @@ export class ElectronProcess {
       },
     })
 
+    // stdout/stderr handlers stay as console.log/error for now.
+    // Logger replacement happens in Task 3.
     this.process.stdout?.on('data', (data) => {
       console.log(`[main] ${data.toString().trimEnd()}`)
     })
@@ -36,9 +41,17 @@ export class ElectronProcess {
       console.error(`[main] ${data.toString().trimEnd()}`)
     })
 
-    this.process.on('exit', () => {
+    // Internal ChildProcess listener — cleaned up by stop().
+    // Distinct from public EventEmitter events on ElectronProcess.
+    this.process.once('exit', (code, signal) => {
       this.process = null
+      this.emit('exit', { code, signal })
     })
+
+    if (wasRunning) {
+      this.emit('restart', { pid: this.process.pid, entry: options.entry })
+    }
+    this.emit('start', { pid: this.process.pid, entry: options.entry })
   }
 
   async stop(): Promise<void> {
@@ -46,6 +59,10 @@ export class ElectronProcess {
 
     return new Promise<void>((resolve) => {
       const proc = this.process!
+
+      // Remove the listener registered in start() — stop() manages cleanup
+      proc.removeAllListeners('exit')
+
       const timer = setTimeout(() => {
         if (this.process === proc) {
           proc.kill('SIGKILL')
@@ -54,7 +71,7 @@ export class ElectronProcess {
         }
       }, 3000)
 
-      proc.on('exit', () => {
+      proc.once('exit', () => {
         clearTimeout(timer)
         this.process = null
         resolve()
@@ -92,25 +109,27 @@ export function createDevPlugin(
         const port = typeof addressInfo === 'object' ? addressInfo?.port : 5173
         devUrl = `${protocol}://localhost:${port}`
 
-        await buildMainAndPreload(server, electronProcess, devUrl)
+        buildMainAndPreload(server, electronProcess, devUrl)
       })
     },
   }
 }
 
-async function buildMainAndPreload(
+function buildMainAndPreload(
   server: ViteDevServer,
   electronProcess: ElectronProcess,
   devUrl: string,
-): Promise<void> {
+): void {
   const mainOutDir = server.config.environments.main?.build.outDir ?? 'dist/main'
 
   for (const envName of ['main', 'preload'] as const) {
     const envConfig = server.config.environments[envName]
     if (!envConfig) continue
 
-    await build({
-      configFile: server.config.configFile || undefined,
+    // Do NOT await — watch-mode build never resolves.
+    // Launch each environment's watcher in parallel.
+    build({
+      configFile: server.config.configFile,
       mode: 'development',
       environment: envName,
       build: {
@@ -121,11 +140,18 @@ async function buildMainAndPreload(
       plugins: [
         {
           name: `electron-vite:${envName}-watcher`,
-          closeBundle() {
+          writeBundle(_options, bundle) {
             if (envName === 'main') {
+              const entryFile = getEntryFilename(bundle)
+              if (!entryFile) {
+                console.error('[electron-vite] No entry chunk found in main bundle')
+                return
+              }
               electronProcess.start({
-                entry: `${mainOutDir}/index.js`,
+                entry: `${mainOutDir}/${entryFile}`,
                 env: { VITE_DEV_SERVER_URL: devUrl },
+              }).catch((err) => {
+                console.error('[electron-vite] Failed to start Electron:', err)
               })
             } else if (envName === 'preload') {
               server.environments.client.hot.send({ type: 'full-reload' })
@@ -133,6 +159,8 @@ async function buildMainAndPreload(
           },
         },
       ],
+    }).catch((err) => {
+      console.error(`[electron-vite] Failed to build ${envName}:`, err)
     })
   }
 }

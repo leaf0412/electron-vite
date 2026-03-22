@@ -124,4 +124,103 @@ describe('ElectronProcess', () => {
     await manager.start({ entry: 'dist/main/index.js' })
     expect(manager.isRunning).toBe(true)
   })
+
+  it('cleans up state when process exits naturally', async () => {
+    const mockProc = createMockProcess()
+    // Don't auto-emit exit on kill for this test
+    mockProc.kill = vi.fn(() => true)
+    mockSpawn.mockReturnValue(mockProc as any)
+
+    await manager.start({ entry: 'dist/main/index.js' })
+    expect(manager.isRunning).toBe(true)
+
+    // Simulate natural exit (process finishes on its own)
+    mockProc.emit('exit', 0, null)
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(manager.isRunning).toBe(false)
+  })
+
+  it('emits start event with pid and entry after spawn', async () => {
+    const mockProc = createMockProcess()
+    mockSpawn.mockReturnValue(mockProc as any)
+
+    const startHandler = vi.fn()
+    manager.on('start', startHandler)
+
+    await manager.start({ entry: 'dist/main/index.js' })
+
+    expect(startHandler).toHaveBeenCalledWith({
+      pid: 12345,
+      entry: 'dist/main/index.js',
+    })
+  })
+
+  it('emits exit event when process exits naturally', async () => {
+    const mockProc = createMockProcess()
+    mockProc.kill = vi.fn(() => true) // don't auto-emit exit
+    mockSpawn.mockReturnValue(mockProc as any)
+
+    const exitHandler = vi.fn()
+    manager.on('exit', exitHandler)
+
+    await manager.start({ entry: 'dist/main/index.js' })
+    mockProc.emit('exit', 1, null)
+
+    expect(exitHandler).toHaveBeenCalledWith({ code: 1, signal: null })
+  })
+
+  it('emits restart then start when start() kills a previous process', async () => {
+    const proc1 = createMockProcess()
+    const proc2 = createMockProcess()
+    mockSpawn.mockReturnValueOnce(proc1 as any).mockReturnValueOnce(proc2 as any)
+
+    await manager.start({ entry: 'dist/main/index.js' })
+
+    const order: string[] = []
+    manager.on('restart', () => order.push('restart'))
+    manager.on('start', () => order.push('start'))
+
+    proc1.kill = vi.fn(() => {
+      process.nextTick(() => proc1.emit('exit', 0, null))
+      return true
+    })
+
+    await manager.start({ entry: 'dist/main/index.js' })
+
+    expect(order).toEqual(['restart', 'start'])
+  })
+
+  it('does not emit restart on first start', async () => {
+    const mockProc = createMockProcess()
+    mockSpawn.mockReturnValue(mockProc as any)
+
+    const restartHandler = vi.fn()
+    manager.on('restart', restartHandler)
+
+    await manager.start({ entry: 'dist/main/index.js' })
+
+    expect(restartHandler).not.toHaveBeenCalled()
+  })
+
+  it('does not emit exit during restart (stop clears internal listener)', async () => {
+    const proc1 = createMockProcess()
+    const proc2 = createMockProcess()
+    mockSpawn.mockReturnValueOnce(proc1 as any).mockReturnValueOnce(proc2 as any)
+
+    await manager.start({ entry: 'dist/main/index.js' })
+
+    const exitHandler = vi.fn()
+    manager.on('exit', exitHandler)
+
+    proc1.kill = vi.fn(() => {
+      process.nextTick(() => proc1.emit('exit', 0, null))
+      return true
+    })
+
+    await manager.start({ entry: 'dist/main/index.js' })
+
+    // exit should NOT have fired — stop() removed internal ChildProcess listener
+    expect(exitHandler).not.toHaveBeenCalled()
+  })
 })
