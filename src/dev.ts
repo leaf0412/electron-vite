@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import type { Plugin, ViteDevServer } from 'vite'
-import { build } from 'vite'
+import { createBuilder } from 'vite'
 import { getEntryFilename } from './utils'
 import { createLogger, banner } from './logger'
 
@@ -135,66 +135,61 @@ export function createDevPlugin(
   }
 }
 
-function buildMainAndPreload(
+async function buildMainAndPreload(
   server: ViteDevServer,
   electronProcess: ElectronProcess,
   devUrl: string,
-): void {
+): Promise<void> {
   const mainOutDir = server.config.environments.main?.build.outDir ?? 'dist/main'
 
-  for (const envName of ['main', 'preload'] as const) {
-    const envConfig = server.config.environments[envName]
-    if (!envConfig) continue
+  // Use createBuilder to access Environment API for per-environment builds.
+  // Standalone build() always builds client env — only builder supports env selection.
+  const builder = await createBuilder({
+    root: server.config.root,
+    configFile: server.config.configFile,
+    mode: 'development',
+    build: {
+      watch: {},
+      sourcemap: true,
+      minify: false,
+    },
+    plugins: [
+      {
+        name: 'electron-vite:dev-watcher',
+        writeBundle(_options, bundle) {
+          const envName = this.environment?.name as string
+          if (envName !== 'main' && envName !== 'preload') return
 
-    const log = createLogger(envName)
-    let firstBuild = true
-
-    build({
-      configFile: server.config.configFile,
-      mode: 'development',
-      build: {
-        watch: {},
-        sourcemap: true,
-        minify: false,
-      },
-      // `environment` selects which env to build (Vite 8 Environment API, not yet in InlineConfig types)
-      ...({ environment: envName } as Record<string, unknown>),
-      plugins: [
-        {
-          name: `electron-vite:${envName}-watcher`,
-          buildStart() {
-            if (!firstBuild) {
-              log.info(`Rebuilding ${envName}...`)
+          if (envName === 'main') {
+            const entryFile = getEntryFilename(bundle)
+            if (!entryFile) {
+              createLogger(envName).error('No entry chunk found in main bundle')
+              return
             }
-          },
-          writeBundle(_options, bundle) {
-            if (firstBuild) {
-              log.info(`${envName === 'main' ? 'Main' : 'Preload'} ready`)
-              firstBuild = false
-            } else {
-              log.info(envName === 'main' ? 'Restarting Electron...' : 'Reloading renderer')
-            }
-
-            if (envName === 'main') {
-              const entryFile = getEntryFilename(bundle)
-              if (!entryFile) {
-                log.error('No entry chunk found in main bundle')
-                return
-              }
-              electronProcess.start({
-                entry: `${mainOutDir}/${entryFile}`,
-                env: { VITE_DEV_SERVER_URL: devUrl },
-              }).catch((err) => {
-                log.error(`Failed to start Electron: ${err}`)
-              })
-            } else if (envName === 'preload') {
-              server.environments.client.hot.send({ type: 'full-reload' })
-            }
-          },
+            electronProcess.start({
+              entry: `${mainOutDir}/${entryFile}`,
+              env: { VITE_DEV_SERVER_URL: devUrl },
+            }).catch((err) => {
+              createLogger(envName).error(`Failed to start Electron: ${err}`)
+            })
+          } else if (envName === 'preload') {
+            server.environments.client.hot.send({ type: 'full-reload' })
+          }
         },
-      ],
-    }).catch((err) => {
-      log.error(`Failed to build: ${err}`)
+      },
+    ],
+  })
+
+  const log = createLogger('electron-vite')
+
+  for (const envName of ['main', 'preload'] as const) {
+    const env = builder.environments[envName]
+    if (!env) continue
+
+    // Do NOT await — watch-mode build stays active indefinitely.
+    // builder.build() resolves immediately with the watcher, not when build completes.
+    builder.build(env).catch((err) => {
+      log.error(`Failed to build ${envName}: ${err}`)
     })
   }
 }

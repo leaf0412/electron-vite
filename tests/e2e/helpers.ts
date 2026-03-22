@@ -34,14 +34,18 @@ export function setupPlayground(): PlaygroundContext {
   symlinkSync(join(PLAYGROUND, 'node_modules'), join(dir, 'node_modules'))
 
   // Create fake electron binary to prevent GUI spawn in dev mode.
-  // electron/index.js reads path.txt for the exe name (e.g. "Electron.app/Contents/MacOS/Electron")
-  // and joins it with ELECTRON_OVERRIDE_DIST_PATH. We create that nested path in the temp dir.
+  // electron/index.js resolves: ELECTRON_OVERRIDE_DIST_PATH + (path.txt content || 'electron')
+  // We create both the fallback name and the path.txt name (if it exists).
+  const fakeScript = '#!/usr/bin/env node\nprocess.exit(0);\n'
+  // Fallback: when path.txt is missing, electron uses 'electron' as the exe name
+  writeFileSync(join(dir, 'electron'), fakeScript, { mode: 0o755 })
+  // If path.txt exists (e.g. macOS: Electron.app/Contents/MacOS/Electron), create that too
   const electronPathTxt = join(PLAYGROUND, 'node_modules/electron/path.txt')
   if (existsSync(electronPathTxt)) {
     const electronExeName = readFileSync(electronPathTxt, 'utf-8').trim()
     const fakePath = join(dir, electronExeName)
     mkdirSync(dirname(fakePath), { recursive: true })
-    writeFileSync(fakePath, '#!/usr/bin/env node\nprocess.exit(0);\n', { mode: 0o755 })
+    writeFileSync(fakePath, fakeScript, { mode: 0o755 })
   }
 
   return {
